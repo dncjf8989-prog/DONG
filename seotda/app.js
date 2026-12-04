@@ -4,6 +4,17 @@
 // 서버/로그인 없이 방 코드 4자리만으로 접속한다.
 
 const PREFIX = 'seotda-lite-';
+// 직접 연결(P2P)이 막힌 회사·학교망을 위해 STUN + 공개 TURN 중계 서버를 함께 쓴다.
+// 중계 서버를 거쳐도 게임 데이터는 WebRTC 암호화(DTLS)로 전달된다.
+const PEER_OPTS = {
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turns:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+    ],
+  },
+};
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n).toLocaleString('ko-KR');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,7 +79,7 @@ function hostCreate(attempt) {
   ST.error = '';
   render(true);
   const code = randomCode();
-  const peer = new Peer(PREFIX + code);
+  const peer = new Peer(PREFIX + code, PEER_OPTS);
   const fail = setTimeout(() => {
     peer.destroy();
     leave('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -152,11 +163,11 @@ function guestJoin(code) {
   ST.busy = '방에 들어가는 중…';
   ST.error = '';
   render(true);
-  const peer = new Peer();
+  const peer = new Peer(undefined, PEER_OPTS);
   let done = false;
   const fail = setTimeout(() => {
-    if (!done) leave('방에 연결하지 못했어요. 코드를 확인해 주세요.');
-  }, 15000);
+    if (!done) leave('방장과 연결하지 못했어요. 코드가 맞는지, 방장이 방을 새로 만들지 않았는지 확인해 주세요. 회사·학교망이면 막혀 있을 수 있어요.');
+  }, 25000);
   peer.on('open', () => {
     const conn = peer.connect(PREFIX + code, { reliable: true });
     ST.peer = peer;

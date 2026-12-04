@@ -42,7 +42,7 @@ input,select{border:1px solid var(--line);border-radius:4px;padding:7px 9px;back
 .seat.win{border-color:#c9a227;background:#fff8dc}
 .seat .nm,.me .nm{font-weight:600}
 .chips{color:var(--mute);font-variant-numeric:tabular-nums}
-.cards{display:flex;gap:4px;justify-content:center;margin:6px 0;min-height:48px}
+.cards{display:flex;gap:6px;justify-content:center;margin:4px 0;min-height:22px}
 .cards.folded{opacity:.35}
 .hn{font-weight:700;color:var(--acc)}
 .betline{font-size:12px;color:var(--mute)}
@@ -54,27 +54,25 @@ input,select{border:1px solid var(--line);border-radius:4px;padding:7px 9px;back
 .curbet{color:var(--mute);min-height:20px}.msg{color:#52606d;margin-top:4px;min-height:20px}
 .me{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;text-align:center}
 .mehead{display:flex;gap:10px;justify-content:center;align-items:center}
-.hand{display:flex;gap:10px;justify-content:center;margin:10px 0 2px;position:relative;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;flex-wrap:wrap}
+.hand{display:flex;gap:10px;justify-content:center;margin:8px 0 2px;position:relative;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;flex-wrap:wrap}
 .hand.empty{min-height:20px;cursor:default}
 .hand.folded{opacity:.5}
 .hname{width:100%;text-align:center;font-weight:700;color:var(--acc);height:20px;visibility:hidden}
 .hand.show .hname{visibility:visible}
 .peekhint{font-size:11px;color:var(--mute);min-height:16px}
-.flip{position:relative}
-.flip .cover{position:absolute;inset:0}
-.hand.show .cover{display:none}
-.hand:not(.show) .face{visibility:hidden}
 .actions{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:10px;min-height:36px;align-items:center}
 .logbox{margin-top:12px;font-size:12px;color:var(--mute)}.logbox ul{padding-left:18px;margin:4px 0}
 
-/* 화투 패 */
-.card{width:58px;height:84px;border:1px solid #9aa5b1;border-radius:5px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;line-height:1.1}
-.card .m{font-size:30px;font-weight:700}.card .n{font-size:11px;color:var(--mute)}
-.card .t{position:absolute;top:3px;right:5px;font-size:12px;font-weight:700}
-.card.k-gwang{background:var(--gold);border-color:#c9a227}.card.k-gwang .t{color:#8a6a00}
-.card.k-yeol{background:#e6f0fb;border-color:#7ba3d1}.card.k-yeol .t{color:#2b5f9e}
-.card.back{background:repeating-linear-gradient(45deg,#cfd8dc,#cfd8dc 5px,#b7c3c9 5px,#b7c3c9 10px);border-color:#90a4ae}
-.card.sm{width:34px;height:50px}.card.sm .m{font-size:18px}.card.sm .n{display:none}.card.sm .t{font-size:9px;top:1px;right:3px}
+/* 패: 그림 없이 글자만 */
+.tk{display:inline-block;font:600 15px/1.4 "Malgun Gothic","Noto Sans KR",sans-serif;color:#3b4652;padding:0 3px}
+.tk.hid{color:#aab2bb;font-weight:400}
+.hand .tk{font-size:20px;padding:0 6px}
+.cards .tk{font-size:13px}
+.flip{display:inline-block;position:relative}
+.flip .cover{position:absolute;left:0;top:0;width:100%;text-align:center}
+.flip .face{display:inline-block}
+.hand.show .cover{display:none}
+.hand:not(.show) .face{visibility:hidden}
 
 .result{background:#fffdf3;border:1px solid #e3d9a8;border-radius:6px;padding:12px;margin:10px 0;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center}
 .rtitle{font-size:16px;font-weight:700}.rtitle small{font-weight:400;color:var(--mute)}
@@ -103,4 +101,4 @@ input,select{border:1px solid var(--line);border-radius:4px;padding:7px 9px;back
 .b-tabs span{padding:3px 14px;color:#555}.b-tabs .on{background:#fff;border-bottom:2px solid #217346;color:#217346;font-weight:600}
 .b-status{display:flex;justify-content:space-between;padding:3px 12px;background:#217346;color:#fff;font-size:11px}
 
-@media(max-width:560px){.card{width:50px;height:74px}.card .m{font-size:26px}.seat{min-width:100px;padding:6px}.roomcode{font-size:36px}}
+@media(max-width:560px){.seat{min-width:100px;padding:6px}.roomcode{font-size:36px}}

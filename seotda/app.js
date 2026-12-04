@@ -212,19 +212,16 @@ function toast(msg) {
   toastTimer = setTimeout(() => (el.hidden = true), 2200);
 }
 
-const BG = ['', '송학', '매조', '벚꽃', '흑싸리', '난초', '모란', '홍싸리', '공산', '국화', '단풍'];
-function cardHTML(c, cls) {
-  cls = cls || '';
-  if (!c) return '<div class="card back ' + cls + '"></div>';
-  const tag = c.k === 'gwang' ? '光' : c.k === 'yeol' ? '열' : '';
-  return (
-    '<div class="card k-' + c.k + ' ' + cls + '"><span class="m">' + c.m + '</span><span class="n">' + BG[c.m] + '</span>' +
-    (tag ? '<span class="t">' + tag + '</span>' : '') + '</div>'
-  );
+// 멀리서 봐도 게임으로 안 보이도록 그림 대신 글자로만 표시: 광/열끗 패 = "N그림", 일반 패 = "N띠"
+function cardText(c) {
+  return c.m + (c.k === 'pi' ? '띠' : '그림');
 }
-// 내 패: 앞면(.face)과 뒷면(.back)을 모두 넣고, .hand.show 로 전환 (재렌더 없이 즉시 엿보기)
+function cardHTML(c) {
+  return c ? '<span class="tk">' + cardText(c) + '</span>' : '<span class="tk hid">··</span>';
+}
+// 내 패: 글자(.face)와 가림(.cover)을 모두 넣고 .hand.show 로 전환 (재렌더 없이 즉시 엿보기)
 function myCardHTML(c) {
-  return '<div class="flip">' + cardHTML(c, 'face') + '<div class="card back cover"></div></div>';
+  return '<span class="flip"><span class="tk face">' + cardText(c) + '</span><span class="tk hid cover">··</span></span>';
 }
 
 function secLabel(v) {
@@ -302,7 +299,8 @@ function rulesHTML() {
   return (
     '<div class="rules-body"><p><b>진행</b> 각자 2장을 받고 한 번 베팅합니다. 다이하지 않은 사람끼리 패를 공개해 높은 쪽이 판돈을 가져가요. 베팅은 <b>삥</b>(기본 판돈) · <b>따당</b>(2배) · <b>쿼터/하프/풀</b>(판돈의 1/4·1/2·전부)이며, 모두의 칩 중 가장 적은 사람의 칩까지만 걸 수 있어요.</p>' +
     '<p><b>족보 순위</b> 38광땡 &gt; 18광땡 &gt; 13광땡 &gt; 장땡(10땡) ~ 1땡 &gt; 알리(1·2) &gt; 독사(1·4) &gt; 구삥(1·9) &gt; 장삥(1·10) &gt; 장사(4·10) &gt; 세륙(4·6) &gt; 갑오(9끗) ~ 1끗 &gt; 망통(0끗)</p>' +
-    '<p><b>특수패</b> <b>땡잡이</b>(3光+7)는 땡을 이김(광땡엔 짐) · <b>암행어사</b>(4열끗+7열끗)는 13·18광땡을 이김(38광땡엔 짐) · <b>구사</b>(4+9)는 광땡이 없으면 재경기 · <b>멍텅구리구사</b>(4열끗+9열끗)는 9땡 이하면 재경기</p>' +
+    '<p><b>특수패</b> <b>땡잡이</b>(3그림+7)는 땡을 이김(광땡엔 짐) · <b>암행어사</b>(4그림+7그림)는 13·18광땡을 이김(38광땡엔 짐) · <b>구사</b>(4+9)는 광땡이 없으면 재경기 · <b>멍텅구리구사</b>(4그림+9그림)는 9땡 이하면 재경기</p>' +
+    '<p><b>패 표기</b> 월 번호 + <b>그림</b>(광·열끗 패: 1·3·8·4·7·9월에 한 장씩) 또는 <b>띠</b>(나머지 일반 패). 예) 3그림 = 3광, 3띠 = 3월 일반 패</p>' +
     '<p><b>재경기</b> 무승부이거나 구사가 나오면 판돈을 이월하고 해당 플레이어끼리 다시 합니다. 한 번 행동 제한시간은 30초이고, 시간이 지나면 체크(안 되면 다이)됩니다.</p></div>'
   );
 }
@@ -337,7 +335,7 @@ function seatHTML(p, v, i) {
   else if (!p.inRound) status = '<span class="tag dim">대기</span>';
   else if (p.folded) status = '<span class="tag dim">다이</span>';
   else if (v.phase === 'betting' && v.turn === i) status = '<span class="tag turn">생각 중 ' + secLabel(v) + '</span>';
-  const cards = p.inRound ? '<div class="cards' + (p.folded ? ' folded' : '') + '">' + p.cards.map((c) => cardHTML(c, 'sm')).join('') + '</div>' : '<div class="cards"></div>';
+  const cards = p.inRound ? '<div class="cards' + (p.folded ? ' folded' : '') + '">' + p.cards.map((c) => cardHTML(c)).join(' ') + '</div>' : '<div class="cards"></div>';
   const hn = p.cards.length && p.cards[0] && v.phase === 'result' && !p.folded ? '<div class="hn">' + esc(p.hand) + '</div>' : '';
   const win = v.phase === 'result' && v.result && v.result.winners.includes(i) && !v.result.rematch;
   return (
@@ -408,7 +406,7 @@ function gameHTML(v) {
     '<div class="me' + (myTurn ? ' turn' : '') + '"><div class="mehead"><span class="nm">' + esc(me.name) + '</span><span class="chips">' + fmt(me.chips) + '</span>' +
     (myTurn ? '<span class="tag turn">내 차례 ' + secLabel(v) + '</span>' : '') + '</div>' +
     (me.inRound
-      ? '<div class="hand' + (show ? ' show' : '') + (me.folded ? ' folded' : '') + '" id="hand">' + me.cards.map(myCardHTML).join('') +
+      ? '<div class="hand' + (show ? ' show' : '') + (me.folded ? ' folded' : '') + '" id="hand">' + me.cards.map(myCardHTML).join(' ') +
         '<div class="hname' + '">' + esc(me.hand) + '</div></div><div class="peekhint">' + (ST.always ? '' : '패를 꾹 누르거나 스페이스바를 누르고 있으면 보여요') + '</div>'
       : '<div class="hand empty"></div>') +
     '<div class="actions">' + actions + '</div></div>' +

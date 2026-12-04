@@ -1,20 +1,20 @@
 'use strict';
-// 섯다 온라인 — UI + PeerJS(WebRTC) 네트워크.
+// 섯다 온라인 — UI + 공개 MQTT 중계(웹소켓) 네트워크.
 // 방장 브라우저가 Seotda.Table(진행자)을 돌리고, 참가자는 자기 화면용 view만 받는다.
-// 서버/로그인 없이 방 코드 4자리만으로 접속한다.
+// 서버/로그인 없이 방 코드만으로 접속한다.
 
-const PREFIX = 'seotda-lite-';
-// 직접 연결(P2P)이 막힌 회사·학교망을 위해 STUN + 공개 TURN 중계 서버를 함께 쓴다.
-// 중계 서버를 거쳐도 게임 데이터는 WebRTC 암호화(DTLS)로 전달된다.
-const PEER_OPTS = {
-  config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turns:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
-    ],
-  },
-};
+// 회사·학교망에서도 되도록 P2P(WebRTC) 대신 공개 MQTT 서버를 웹소켓(wss)으로 중계로 쓴다.
+// 서버 여러 곳에 동시에 접속해 한두 곳이 막혀 있어도 된다. 공개 서버라 누구나 구독할 수 있으므로
+// 모든 메시지는 방 코드로 만든 키(AES-GCM)로 암호화하고, 토픽 이름도 코드의 해시를 쓴다.
+const BROKERS = window.SEOTDA_BROKERS || [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://mqtt.eclipseprojects.io/mqtt',
+  'wss://test.mosquitto.org:8081',
+];
+const CODE_LEN = 6;
+const HEARTBEAT_MS = 4000;
+const LOST_MS = 15000;
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n).toLocaleString('ko-KR');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,10 +24,17 @@ const ST = {
   role: null, // 'host' | 'guest'
   code: '',
   table: null, // 방장만
-  peer: null,
-  conns: {}, // 방장: id → conn
-  hostConn: null, // 참가자: 방장과의 연결
-  timer: null,
+  links: [], // 접속된 MQTT 연결들
+  topic: '',
+  key: null,
+  gid: '', // 참가자 자신의 id
+  n: 0, // 참가자가 보내는 메시지 번호 (여러 서버로 보내므로 중복 제거용)
+  members: new Set(), // 방장: 방에 들어온 참가자 id
+  glinks: {}, // 방장: 참가자 id → 그 참가자가 쓰는 연결들
+  seen: {}, // 방장: 참가자 id → 마지막 수신 시각
+  lastN: {},
+  lastHostMsg: 0,
+  timers: [],
   name: localStorage.getItem('sd_name') || '',
   joinCode: new URLSearchParams(location.search).get('room') || '',
   error: '',
@@ -38,18 +45,48 @@ const ST = {
   boss: false,
   sig: '',
 };
-ST.joinCode = ST.joinCode.toUpperCase().slice(0, 4);
+ST.joinCode = ST.joinCode.toUpperCase().slice(0, CODE_LEN);
+
+// ================= 암호화 =================
+const te = new TextEncoder();
+const td = new TextDecoder();
+const b64 = (u8) => btoa(String.fromCharCode.apply(null, u8));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function setupCrypto(code) {
+  if (!window.crypto || !crypto.subtle) throw new Error('이 브라우저는 암호화를 지원하지 않아요 (https 필요)');
+  const base = await crypto.subtle.importKey('raw', te.encode(code), 'PBKDF2', false, ['deriveKey']);
+  ST.key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: te.encode('seotda-v1'), iterations: 50000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode('seotda-topic-' + code)));
+  ST.topic = 'seotda1/' + Array.from(h.slice(0, 8)).map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+async function encrypt(obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, ST.key, te.encode(JSON.stringify(obj))));
+  return b64(iv) + '.' + b64(ct);
+}
+async function decrypt(str) {
+  try {
+    const [i, c] = String(str).split('.');
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(i) }, ST.key, unb64(c));
+    return JSON.parse(td.decode(pt));
+  } catch (e) {
+    return null;
+  }
+}
 
 // ================= 네트워크 =================
 function randomCode() {
   const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  let s = '';
-  for (let i = 0; i < 4; i++) s += chars[Math.floor(Math.random() * chars.length)];
-  return s;
+  const r = crypto.getRandomValues(new Uint8Array(CODE_LEN));
+  return Array.from(r).map((x) => chars[x % chars.length]).join('');
+}
+function randomId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6))).map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
 function netOK() {
-  if (typeof Peer === 'undefined') {
+  if (typeof mqtt === 'undefined') {
     ST.error = '연결 라이브러리를 불러오지 못했어요. 네트워크를 확인하고 새로고침해 주세요.';
     render(true);
     return false;
@@ -57,145 +94,208 @@ function netOK() {
   return true;
 }
 
+// 모든 서버에 동시에 접속하고, 접속에 성공하는 대로 onLink(client)를 부른다. 첫 성공을 기다리는 Promise 반환.
+function openLinks(onLink) {
+  return new Promise((resolve) => {
+    let first = false;
+    let pending = BROKERS.length;
+    const finish = (ok) => {
+      if (ok && !first) {
+        first = true;
+        resolve(true);
+      } else if (!ok && --pending === 0 && !first) resolve(false);
+    };
+    BROKERS.forEach((url) => {
+      let c;
+      try {
+        c = mqtt.connect(url, { clientId: 'sd_' + randomId(), clean: true, connectTimeout: 10000, reconnectPeriod: 3000, keepalive: 20 });
+      } catch (e) {
+        return finish(false);
+      }
+      let ok = false;
+      c.on('error', () => {});
+      c.once('connect', () => {
+        ok = true;
+        ST.links.push(c);
+        onLink(c);
+        finish(true);
+      });
+      setTimeout(() => {
+        if (!ok) {
+          try {
+            c.end(true);
+          } catch (e) {}
+          finish(false);
+        }
+      }, 10500);
+    });
+  });
+}
+
 function cleanup() {
-  clearInterval(ST.timer);
-  try {
-    if (ST.peer) ST.peer.destroy();
-  } catch (e) {}
-  Object.assign(ST, { view: null, role: null, code: '', table: null, peer: null, conns: {}, hostConn: null, timer: null, busy: '' });
+  ST.timers.forEach(clearInterval);
+  ST.links.forEach((c) => {
+    try {
+      c.end(true);
+    } catch (e) {}
+  });
+  Object.assign(ST, { view: null, role: null, code: '', table: null, links: [], topic: '', key: null, gid: '', n: 0, members: new Set(), glinks: {}, seen: {}, lastN: {}, timers: [], busy: '' });
 }
 
 function leave(msg) {
+  if (ST.role === 'host') hostBroadcast({ t: 'closed' });
   cleanup();
   ST.error = msg || '';
   render(true);
 }
 
 // ----- 방장 -----
-function hostCreate(attempt) {
+async function hostCreate() {
   if (!netOK()) return;
-  attempt = attempt || 0;
   ST.busy = '방 만드는 중…';
   ST.error = '';
   render(true);
   const code = randomCode();
-  const peer = new Peer(PREFIX + code, PEER_OPTS);
-  const fail = setTimeout(() => {
-    peer.destroy();
-    leave('서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
-  }, 15000);
-  peer.on('open', () => {
-    clearTimeout(fail);
-    ST.peer = peer;
-    ST.role = 'host';
-    ST.code = code;
-    ST.busy = '';
-    ST.table = new Seotda.Table();
-    ST.table.addPlayer('host', ST.name);
-    peer.on('connection', onGuestConn);
-    ST.timer = setInterval(() => {
+  try {
+    await setupCrypto(code);
+  } catch (e) {
+    return leave(e.message);
+  }
+  ST.role = 'host';
+  ST.code = code;
+  ST.table = new Seotda.Table();
+  ST.table.addPlayer('host', ST.name);
+  const ok = await openLinks((c) => {
+    c.subscribe(ST.topic + '/h');
+    c.on('message', (t, p) => hostRecv(c, p.toString()));
+  });
+  if (!ok) return leave('중계 서버에 연결하지 못했어요. 네트워크가 중계 서버를 막고 있을 수 있어요.');
+  ST.busy = '';
+  ST.timers.push(
+    setInterval(() => {
+      const now = Date.now();
+      Object.keys(ST.seen).forEach((id) => {
+        if (ST.members.has(id) && now - ST.seen[id] > LOST_MS) dropGuest(id);
+      });
       ST.table.tick();
       hostPush();
-    }, 1000);
-    hostPush();
-  });
-  peer.on('error', (e) => {
-    clearTimeout(fail);
-    if (e.type === 'unavailable-id' && attempt < 5) {
-      peer.destroy();
-      return hostCreate(attempt + 1);
-    }
-    leave('연결 오류: ' + (e.type || e.message));
-  });
+    }, 1000)
+  );
+  hostPush();
 }
 
-function onGuestConn(conn) {
-  conn.on('data', (msg) => {
-    const T = ST.table;
-    if (!T || !msg) return;
-    const id = conn.peer;
-    if (msg.t === 'hello') {
-      if (T.phase !== 'lobby') return rejectConn(conn, '이미 게임이 시작된 방이에요.');
-      if (T.addPlayer(id, msg.name) < 0) return rejectConn(conn, '방이 가득 찼어요. (최대 ' + Seotda.MAX_PLAYERS + '명)');
-      ST.conns[id] = conn;
-    } else if (!ST.conns[id]) {
-      return;
-    } else if (msg.t === 'act') {
-      const r = T.act(id, msg.a || {});
-      if (r.error) conn.send({ t: 'err', msg: r.error });
-    } else if (msg.t === 'ready') {
-      T.ready(id);
+async function hostRecv(link, str) {
+  const T = ST.table;
+  const m = await decrypt(str);
+  if (!T || !m || !m.f) return;
+  const id = m.f;
+  ST.seen[id] = Date.now();
+  (ST.glinks[id] = ST.glinks[id] || new Set()).add(link);
+  if (m.t === 'ping') return;
+  if (m.n > 0) {
+    if (m.n <= (ST.lastN[id] || 0)) return; // 다른 서버로 중복 도착한 메시지
+    ST.lastN[id] = m.n;
+  }
+  if (m.t === 'hello') {
+    if (!ST.members.has(id)) {
+      if (T.phase !== 'lobby') return hostSendTo(id, { t: 'reject', msg: '이미 게임이 시작된 방이에요.' });
+      if (T.addPlayer(id, m.name) < 0) return hostSendTo(id, { t: 'reject', msg: '방이 가득 찼어요. (최대 ' + Seotda.MAX_PLAYERS + '명)' });
+      ST.members.add(id);
     }
-    hostPush();
-  });
-  const drop = () => {
-    const id = conn.peer;
-    if (!ST.table || !ST.conns[id]) return;
-    delete ST.conns[id];
-    ST.table.setDisconnected(id);
-    hostPush();
-  };
-  conn.on('close', drop);
-  conn.on('error', drop);
+  } else if (!ST.members.has(id)) {
+    return;
+  } else if (m.t === 'act') {
+    const r = T.act(id, m.a || {});
+    if (r.error) hostSendTo(id, { t: 'err', msg: r.error });
+  } else if (m.t === 'ready') {
+    T.ready(id);
+  } else if (m.t === 'bye') {
+    return dropGuest(id);
+  }
+  hostPush();
 }
 
-function rejectConn(conn, msg) {
-  try {
-    conn.send({ t: 'reject', msg });
-  } catch (e) {}
-  setTimeout(() => conn.close(), 500);
+function dropGuest(id) {
+  if (!ST.members.has(id)) return;
+  ST.members.delete(id);
+  ST.table.setDisconnected(id);
+  hostPush();
+}
+
+async function hostSendTo(id, msg) {
+  const data = await encrypt(msg);
+  (ST.glinks[id] ? Array.from(ST.glinks[id]) : []).forEach((c) => {
+    if (c.connected) c.publish(ST.topic + '/g/' + id, data);
+  });
+}
+function hostBroadcast(msg) {
+  ST.members.forEach((id) => hostSendTo(id, msg));
 }
 
 function hostPush() {
   const T = ST.table;
   if (!T) return;
   ST.view = T.view('host');
-  Object.keys(ST.conns).forEach((id) => {
-    const c = ST.conns[id];
-    if (c.open) c.send({ t: 'view', v: T.view(id) });
-  });
+  ST.members.forEach((id) => hostSendTo(id, { t: 'view', v: T.view(id) }));
   render();
 }
 
 // ----- 참가자 -----
-function guestJoin(code) {
+async function guestJoin(code) {
   if (!netOK()) return;
   ST.busy = '방에 들어가는 중…';
   ST.error = '';
   render(true);
-  const peer = new Peer(undefined, PEER_OPTS);
-  let done = false;
-  const fail = setTimeout(() => {
-    if (!done) leave('방장과 연결하지 못했어요. 코드가 맞는지, 방장이 방을 새로 만들지 않았는지 확인해 주세요. 회사·학교망이면 막혀 있을 수 있어요.');
-  }, 25000);
-  peer.on('open', () => {
-    const conn = peer.connect(PREFIX + code, { reliable: true });
-    ST.peer = peer;
-    ST.hostConn = conn;
-    ST.role = 'guest';
-    ST.code = code;
-    conn.on('open', () => conn.send({ t: 'hello', name: ST.name }));
-    conn.on('data', (m) => {
-      if (!m) return;
-      if (m.t === 'view') {
-        done = true;
-        clearTimeout(fail);
-        ST.busy = '';
-        ST.view = m.v;
-        render();
-      } else if (m.t === 'reject') {
-        done = true;
-        leave(m.msg);
-      } else if (m.t === 'err') {
-        toast(m.msg);
+  try {
+    await setupCrypto(code);
+  } catch (e) {
+    return leave(e.message);
+  }
+  ST.role = 'guest';
+  ST.code = code;
+  ST.gid = randomId();
+  ST.lastHostMsg = Date.now();
+  const ok = await openLinks((c) => {
+    c.subscribe(ST.topic + '/g/' + ST.gid);
+    c.on('message', (t, p) => guestRecv(p.toString()));
+    guestPublish(c, { t: 'hello', n: 0, name: ST.name });
+  });
+  if (!ok) return leave('중계 서버에 연결하지 못했어요. 네트워크가 중계 서버를 막고 있을 수 있어요.');
+  const started = Date.now();
+  ST.timers.push(
+    setInterval(() => {
+      if (!ST.view) {
+        // 아직 방장 응답 없음: hello를 다시 보내고, 너무 오래 걸리면 포기
+        ST.links.forEach((c) => guestPublish(c, { t: 'hello', n: 0, name: ST.name }));
+        if (Date.now() - started > 25000) leave('방장을 찾지 못했어요. 코드가 맞는지, 방장이 방을 새로 만들지 않았는지 확인해 주세요.');
+      } else {
+        guestSend({ t: 'ping' });
+        if (Date.now() - ST.lastHostMsg > LOST_MS) leave('방장과 연결이 끊어졌어요.');
       }
-    });
-    conn.on('close', () => leave('방장과 연결이 끊어졌어요.'));
-  });
-  peer.on('error', (e) => {
-    clearTimeout(fail);
-    leave(e.type === 'peer-unavailable' ? '그 코드의 방을 찾을 수 없어요.' : '연결 오류: ' + (e.type || e.message));
-  });
+    }, HEARTBEAT_MS / 2)
+  );
+}
+
+async function guestPublish(c, msg) {
+  if (!c.connected) return;
+  c.publish(ST.topic + '/h', await encrypt(Object.assign({ f: ST.gid }, msg)));
+}
+function guestSend(msg) {
+  if (msg.t !== 'ping' && msg.t !== 'hello') msg.n = ++ST.n;
+  ST.links.forEach((c) => guestPublish(c, msg));
+}
+
+async function guestRecv(str) {
+  const m = await decrypt(str);
+  if (!m) return;
+  ST.lastHostMsg = Date.now();
+  if (m.t === 'view') {
+    ST.busy = '';
+    ST.view = m.v;
+    render();
+  } else if (m.t === 'reject') leave(m.msg);
+  else if (m.t === 'closed') leave('방장이 방을 닫았어요.');
+  else if (m.t === 'err') toast(m.msg);
 }
 
 // ----- 행동 (방장/참가자 공통 진입점) -----
@@ -207,8 +307,8 @@ function send(msg) {
       if (r.error) toast(r.error);
     } else if (msg.t === 'ready') T.ready('host');
     hostPush();
-  } else if (ST.hostConn && ST.hostConn.open) {
-    ST.hostConn.send(msg);
+  } else if (ST.role === 'guest') {
+    guestSend(msg);
   }
 }
 const act = (a) => send({ t: 'act', a });
@@ -296,7 +396,7 @@ function homeHTML() {
     '<div class="card-panel"><label>닉네임<input id="nameIn" maxlength="8" placeholder="최대 8자" value="' + esc(ST.name) + '"></label>' +
     '<button class="primary" data-act="create"' + (ST.busy ? ' disabled' : '') + '>방 만들기</button>' +
     '<div class="or">또는</div>' +
-    '<div class="row"><input id="codeIn" maxlength="4" placeholder="방 코드 4자리" value="' + esc(ST.joinCode) + '" autocomplete="off"><button class="primary" data-act="join"' + (ST.busy ? ' disabled' : '') + '>참가</button></div>' +
+    '<div class="row"><input id="codeIn" maxlength="6" placeholder="방 코드 6자리" value="' + esc(ST.joinCode) + '" autocomplete="off"><button class="primary" data-act="join"' + (ST.busy ? ' disabled' : '') + '>참가</button></div>' +
     (ST.busy ? '<p class="busy">' + esc(ST.busy) + '</p>' : '') +
     (ST.error ? '<p class="err">' + esc(ST.error) + '</p>' : '') +
     '</div>' + settingsHTML() +
@@ -493,8 +593,8 @@ document.addEventListener('click', (e) => {
   } else if (a === 'join') {
     saveName();
     const code = ($('#codeIn').value || '').trim().toUpperCase();
-    if (code.length !== 4) {
-      ST.error = '방 코드 4자리를 입력해 주세요.';
+    if (code.length !== CODE_LEN) {
+      ST.error = '방 코드 ' + CODE_LEN + '자리를 입력해 주세요.';
       return render(true);
     }
     guestJoin(code);

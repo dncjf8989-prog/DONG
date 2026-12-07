@@ -1,0 +1,43 @@
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0a0b0d;color:#4b525c;font:12px/1.4 "Noto Sans KR",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+#game{height:100%;display:flex;flex-direction:column;align-items:center;filter:brightness(var(--b,.55))}
+#bar{width:100%;display:flex;gap:8px;align-items:center;padding:6px 10px;opacity:.35;transition:opacity .2s;flex-wrap:wrap}
+#bar:hover{opacity:.95}
+button{background:#14171b;color:#6b7480;border:1px solid #22262c;border-radius:3px;padding:2px 8px;font:inherit;cursor:pointer}
+button:hover{color:#9aa4b0}
+button.on{color:#8ab4d0;border-color:#34556b}
+label{display:flex;align-items:center;gap:4px}
+input[type=range]{width:70px;height:12px}
+#timer{margin-left:auto;font-variant-numeric:tabular-nums}
+#stage{flex:1;width:100%;display:flex;align-items:center;justify-content:center;min-height:0;
+  --mx:50%;--my:50%}
+#stage.spot #board{-webkit-mask-image:radial-gradient(circle 120px at var(--mx) var(--my),#000 0,rgba(0,0,0,.9) 35%,rgba(0,0,0,.04) 100%);
+  mask-image:radial-gradient(circle 120px at var(--mx) var(--my),#000 0,rgba(0,0,0,.9) 35%,rgba(0,0,0,.04) 100%)}
+#board{max-width:96vw;max-height:78vh;width:auto;height:78vh;cursor:crosshair}
+#msg{height:18px;color:#3f6a52;text-align:center}
+#help{padding:4px 10px 8px;opacity:.3;font-size:11px}
+.dot{fill:#2c323a}
+.num{fill:#4d5562;font:600 20px "Noto Sans KR",sans-serif;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.num.ok{fill:#2f4a3a}
+.num.bad{fill:#6a3a3a}
+.hit{stroke:transparent;stroke-width:18;stroke-linecap:round;cursor:pointer}
+.vis{stroke:transparent;stroke-width:4;stroke-linecap:round;pointer-events:none}
+.edge:hover .vis{stroke:#1d2a33}
+.edge.l1 .vis{stroke:#3f7399}
+.edge.l1:hover .vis{stroke:#4a86b0}
+.x{stroke:#3a3f47;stroke-width:1.6;stroke-linecap:round;pointer-events:none;display:none}
+.edge.l2 .x{display:block}
+#board.win .edge.l1 .vis{stroke:#4a9a6e}
+#fake{position:fixed;inset:0;background:#fff;z-index:9;color:#222;font:12px Calibri,"Malgun Gothic",sans-serif;overflow:hidden;cursor:default}
+#fake .title{background:#217346;color:#fff;padding:5px 10px;font-size:12px}
+#fake .ribbon{background:#f3f3f3;border-bottom:1px solid #d0d0d0;padding:5px 10px;display:flex;gap:16px;color:#444}
+#fake .fx{display:flex;border-bottom:1px solid #d0d0d0;background:#fff}
+#fake .fx b{padding:3px 8px;border-right:1px solid #d0d0d0;font-weight:400;width:60px}
+#fake .fx i{padding:3px 8px;font-style:normal;color:#555}
+#fake table{border-collapse:collapse;table-layout:fixed}
+#fake td,#fake th{border:1px solid #dadada;height:20px;min-width:72px;max-width:72px;padding:0 4px;white-space:nowrap;overflow:hidden;font-weight:400}
+#fake th{background:#f0f0f0;color:#555;text-align:center}
+#fake th.rn{min-width:34px;max-width:34px}
+#fake td.n{text-align:right}
+#fake .tabs{position:fixed;left:0;right:0;bottom:0;background:#f3f3f3;border-top:1px solid #d0d0d0;padding:4px 10px;color:#217346;display:flex;gap:18px}
+#fake .tabs span.act{background:#fff;font-weight:700;padding:0 8px;border-bottom:2px solid #217346}

@@ -215,7 +215,13 @@ if (typeof document !== 'undefined') (function () {
       const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
       svgEl('path', { class: 'x', d: `M${mx - 4} ${my - 4}L${mx + 4} ${my + 4}M${mx + 4} ${my - 4}L${mx - 4} ${my + 4}` }, grp);
       const hit = svgEl('line', { class: 'hit', x1, y1, x2, y2 }, grp);
-      hit.addEventListener('mousedown', ev => { ev.preventDefault(); act(e, ev.button === 2 || ev.shiftKey ? 2 : 1); });
+      hit.addEventListener('mousedown', ev => {
+        ev.preventDefault();
+        const val = ev.button === 2 || ev.shiftKey ? 2 : 1;
+        stroke = { val, target: st[e] === val ? 0 : val, pushed: false };
+        paint(e);
+      });
+      hit.addEventListener('mouseenter', () => { if (stroke) paint(e); });
       edgeEls.push(grp);
     }
     for (let r = 0; r <= g.R; r++) for (let c = 0; c <= g.C; c++) {
@@ -250,9 +256,14 @@ if (typeof document !== 'undefined') (function () {
     return isSingleLoop(g, st);
   }
 
-  function act(e, val) {
-    hist.push(st.slice());
-    st[e] = st[e] === val ? 0 : val;
+  let stroke = null;
+  // 꾹 누르고 지나가는 칸마다 같은 동작(긋기/지우기)을 이어서 적용
+  function paint(e) {
+    const { val, target } = stroke;
+    if (st[e] === target) return;
+    if (target === 0 && st[e] !== val) return; // 지우기는 같은 종류만
+    if (!stroke.pushed) { hist.push(st.slice()); stroke.pushed = true; }
+    st[e] = target;
     refresh();
     if (!solved && checkWin()) {
       solved = true; clearInterval(tid);
@@ -260,6 +271,8 @@ if (typeof document !== 'undefined') (function () {
       $('msg').textContent = '완성 ✓  ' + $('timer').textContent;
     }
   }
+  window.addEventListener('mouseup', () => { stroke = null; });
+  window.addEventListener('blur', () => { stroke = null; });
 
   function tick() {
     const s = ((Date.now() - t0) / 1000) | 0;

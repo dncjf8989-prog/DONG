@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>통계_4분기.xlsx - Excel</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23217346'/%3E%3Cpath d='M4 4l8 8M12 4l-8 8' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game">
+  <div id="bar">
+    <span id="sizes"></span>
+    <button id="newBtn" title="N">새 문제</button>
+    <button id="undoBtn" title="Z">되돌리기</button>
+    <button id="clearBtn">지우기</button>
+    <button id="spotBtn" title="F">가림</button>
+    <label>밝기 <input id="bright" type="range" min="25" max="100" value="55"></label>
+    <label><input id="blurHide" type="checkbox" checked> 창 벗어나면 숨김</label>
+    <span id="timer">00:00</span>
+  </div>
+  <div id="stage"><svg id="board"></svg></div>
+  <div id="msg"></div>
+  <div id="help">클릭: 선 긋기 · 우클릭(또는 Shift+클릭): × 표시 · Z 되돌리기 · N 새 문제 · F 가림 · Esc 엑셀 화면</div>
+</div>
+<div id="fake" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
